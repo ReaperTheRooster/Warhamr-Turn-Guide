@@ -55,4 +55,6 @@ Rules text in `src/content.js` and `src/rules.js` is maintained by hand.
 
 ---
 
+The code and artwork are MIT licensed (see `LICENSE`). The unit data is CC BY 4.0 (see `ATTRIBUTION.md`). Neither grants any rights to Games Workshop's names or rules.
+
 Unofficial fan project for personal use. Not affiliated with or endorsed by Games Workshop. Warhammer 40,000 and related names are trademarks of Games Workshop.
