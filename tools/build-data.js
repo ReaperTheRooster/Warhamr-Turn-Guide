@@ -1,0 +1,147 @@
+'use strict';
+// Builds data/game-data.js from a local clone of https://github.com/wn-mitch/40kdc-data
+// Usage: node tools/build-data.js <path-to-40kdc-data-clone>
+const fs = require('fs');
+const path = require('path');
+
+const src = process.argv[2];
+if (!src) {
+  console.error('Usage: node tools/build-data.js <path-to-40kdc-data-clone>');
+  process.exit(1);
+}
+
+const FACTIONS = [
+  { id: 'orks', name: 'Orks' },
+  { id: 'necrons', name: 'Necrons' },
+  { id: 'adeptus-mechanicus', name: 'Adeptus Mechanicus' },
+  { id: 'adeptus-astartes', name: 'Space Marines' },
+];
+
+const read = (...parts) => {
+  const file = path.join(src, 'data', ...parts);
+  return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : [];
+};
+
+const titleCase = (id) => id.split('-').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+
+const coreAbilities = read('enrichment', '_core', 'abilities.json');
+
+function buildFaction({ id, name }) {
+  const core = (file) => read('core', id, `${file}.json`);
+  const compositions = new Map(core('unit-compositions').map((c) => [c.unit_id, c]));
+  const abilityNames = new Map(
+    [...coreAbilities, ...read('enrichment', id, 'abilities.json')].map((a) => [a.ability_id || a.id, a.name]),
+  );
+  const phases = new Map();
+  for (const m of [...read('enrichment', '_core', 'phase-mappings.json'), ...read('enrichment', id, 'phase-mappings.json')]) {
+    phases.set(m.source_id, m.phases);
+  }
+  const abilityName = (abilityId) => {
+    if (abilityNames.get(abilityId)) return abilityNames.get(abilityId);
+    return titleCase(abilityId.replace(new RegExp(`-${id}$`), ''));
+  };
+  const leaders = core('leader-attachments');
+
+  const units = core('units')
+    .filter((u) => !u.is_legend)
+    .map((u) => {
+      const comp = compositions.get(u.id);
+      return {
+        id: u.id,
+        name: u.name,
+        profiles: u.profiles,
+        points: u.points,
+        keywords: u.keywords,
+        models: comp.models.map((m) => ({
+          name: m.name,
+          min: m.min,
+          max: m.max,
+          leader: !!m.is_leader_model,
+          template: (comp.loadout.templates.find((t) => t.model === m.name) || { items: [] }).items,
+        })),
+        options: comp.loadout.options.map((o) => ({ model: o.model, id: o.id })),
+        limits: comp.loadout.limits || [],
+        abilities: (u.ability_ids || []).map((a) => {
+          const abilityId = typeof a === 'string' ? a : a.id;
+          return {
+            id: abilityId,
+            name: abilityName(abilityId),
+            value: typeof a === 'string' ? undefined : a.value,
+            phases: phases.get(abilityId) || [],
+          };
+        }),
+        transport: u.transport_capacity ? u.transport_capacity.capacity : undefined,
+        leads: (leaders.find((l) => l.leader_id === u.id) || {}).eligible_bodyguard_ids || [],
+      };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  const weapons = {};
+  for (const w of core('weapons')) {
+    weapons[w.id] = {
+      name: w.name,
+      type: w.type,
+      profiles: w.profiles.map((p) => ({
+        name: p.name,
+        range: p.range,
+        stats: p.stats,
+        keywords: (p.keywords || []).map((k) => ({ id: k.keyword_id, ...(k.parameters || {}) })),
+      })),
+    };
+  }
+
+  const wargear = Object.fromEntries(core('wargear').map((w) => [w.id, titleCase(w.id)]));
+
+  const stratagems = core('stratagems');
+  const enhancements = core('enhancements');
+  const detachments = core('detachments').map((d) => ({
+    id: d.id,
+    name: d.name,
+    dp: d.detachment_points,
+    rules: (d.detachment_rule_ids || []).map(abilityName),
+    enhancements: enhancements
+      .filter((e) => e.detachment_id === d.id)
+      .map((e) => ({
+        id: e.id,
+        name: e.name,
+        cost: e.cost,
+        keywords: e.keyword_restrictions || [],
+        units: (e.datasheet_restriction_groups || []).map((g) => g.unit_id).filter(Boolean),
+      })),
+    stratagems: stratagems
+      .filter((s) => s.detachment_id === d.id)
+      .map((s) => ({
+        id: s.id,
+        name: s.name,
+        cp: s.cp_cost,
+        phases: s.phases,
+        turn: s.player_turn,
+        keywords: (s.target_restrictions && s.target_restrictions.required_keywords_any) || [],
+      })),
+  })).sort((a, b) => a.name.localeCompare(b.name));
+
+  return { id, name, units, weapons, wargear, detachments };
+}
+
+const factions = FACTIONS.map(buildFaction);
+const dataslate = factions
+  .flatMap((f) => Object.values(read('core', f.id, 'units.json')).map((u) => u.game_version.dataslate))
+  .filter((d) => /^\d{4}-/.test(d))
+  .sort()
+  .pop();
+const out = { edition: '11th', dataslate, source: 'https://github.com/wn-mitch/40kdc-data', factions };
+
+const dest = path.join(__dirname, '..', 'data', 'game-data.js');
+fs.mkdirSync(path.dirname(dest), { recursive: true });
+fs.writeFileSync(
+  dest,
+  '// Generated by tools/build-data.js. Data: 40kdc-data (c) Alpaca Software and contributors, CC BY 4.0.\n' +
+    '(function (root) {\n' +
+    `const data = ${JSON.stringify(out)};\n` +
+    "root.WH_DATA = data;\nif (typeof module !== 'undefined') module.exports = data;\n" +
+    "})(typeof window !== 'undefined' ? window : globalThis);\n",
+);
+for (const f of factions) {
+  console.log(`${f.name}: ${f.units.length} units, ${Object.keys(f.weapons).length} weapons, ${f.detachments.length} detachments`);
+}
+console.log(`Dataslate ${dataslate}; wrote ${(fs.statSync(dest).size / 1024).toFixed(0)} KB to ${dest}`);
