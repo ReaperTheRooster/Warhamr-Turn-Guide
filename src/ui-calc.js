@@ -1,4 +1,4 @@
-// Calculator: needed rolls, expected results, dice roller and applying damage.
+// Calculator: the numbers to roll for each step, then recording the damage.
 (function (root) {
   'use strict';
 
@@ -28,7 +28,7 @@
             .filter(({ p }) => (p.range === 'Melee') === melee)
             .map(({ p, i }) => ({
               key: `${part.uid}|${model}|${id}|${i}`,
-              label: `${p.name} (${model})`,
+              label: `${p.name.includes(weapon.name) ? p.name : `${weapon.name}: ${p.name}`} (${model})`,
               profile: p,
               count: Math.min(n, Math.ceil((n * living) / total)),
               keywords: UI.sheet(part).keywords,
@@ -146,33 +146,41 @@
     return { side, units, unit, melee, weapons, weapon, targets, targetValue, target: stats, options, count, profile };
   }
 
-  const big = (label, value) => `<div class="big"><span>${label}</span><b>${esc(value)}</b></div>`;
-  const need = (n) => (n === null ? 'none' : `${n}+`);
+  // One large number, with the things to watch for while rolling it.
+  const step = (label, value, hints = [], detail = '') => `<div class="step-number">
+      <span>${esc(label)}</span><b>${esc(value)}</b>${detail ? `<i>${esc(detail)}</i>` : ''}
+      ${hints.filter(Boolean).map((h) => `<em>${esc(h)}</em>`).join('')}</div>`;
+  const need = (n) => (n === null ? 'NONE' : `${n}+`);
+  const REROLL_HINT = { ones: 're-roll 1s', fail: 're-roll fails' };
 
   function results(c) {
     const p = c.profile;
-    const e = Rules.expected(p);
-    const r = UI.screen.result;
-    const dice = (list) => list.slice().sort((a, b) => b - a).join(' ') || '–';
-    return `<div class="bigs">
-        ${big('Attacks', `${p.weapons} × ${p.attacksValue}${p.extraAttacks ? `+${p.extraAttacks}` : ''}`)}
-        ${big('Hit on', p.torrent ? 'auto' : need(p.hitNeeded))}
-        ${big(`Wound on (S${p.strength} v T${p.toughness})`, need(p.woundNeeded))}
-        ${big(p.usingInvuln ? 'Invuln save' : `Save (AP ${p.ap})`, need(p.saveNeeded))}
-        ${big('Damage', `${p.damageValue}${p.damageBonus ? `+${p.damageBonus}` : ''}`)}
-        ${p.fnp ? big('Feel No Pain', `${p.fnp}+`) : ''}
+    const dice = Rules.attackDice(p);
+    const sixes = p.critHit < 6 ? `${p.critHit}+` : '6s';
+    const damage = `${p.damageValue}${p.damageBonus ? `+${p.damageBonus}` : ''}`;
+    return `<div class="steps-row">
+        ${dice.total === null ? step('Attacks', dice.formula, [], 'roll for number of dice') : step('Roll', dice.total, [], dice.total === 1 ? 'die' : 'dice')}
+        ${p.torrent
+          ? step('Hit', 'AUTO', [], 'no hit roll')
+          : step('Hit on', need(p.hitNeeded), [REROLL_HINT[p.rerollHits], p.lethal && `${sixes}: auto-wound`, p.sustained && `${sixes}: +${p.sustained} hit`])}
+        ${step('Wound on', need(p.woundNeeded), [REROLL_HINT[p.rerollWounds], p.devastating && `${p.critWound < 6 ? `${p.critWound}+` : '6s'}: mortal wounds`], `S${p.strength} vs T${p.toughness}`)}
+        ${step(c.side === 'me' ? 'They save on' : 'You save on', need(p.saveNeeded), [], p.saveNeeded === null ? 'no save possible' : p.usingInvuln ? 'invulnerable' : `AP ${p.ap}`)}
+        ${step('Damage', damage, [p.fnp && `then ${p.fnp}+ ignores each wound`], 'per failed save')}
       </div>
-      <ul class="notes">${p.notes.map((n) => `<li>${esc(n)}</li>`).join('')}${p.lethal ? '<li>Lethal Hits: critical hits wound automatically</li>' : ''}${p.sustained ? `<li>Sustained Hits ${esc(p.sustained)}</li>` : ''}${p.devastating ? '<li>Devastating Wounds: critical wounds become mortal wounds</li>' : ''}</ul>
-      <p class="muted">Average: ${e.hits.toFixed(1)} hits → ${e.wounds.toFixed(1)} wounds → ${e.unsaved.toFixed(1)} unsaved → <b>${e.damage.toFixed(1)} damage</b></p>
-      <div class="row">${button('Roll the dice', 'roll', {}, 'primary')}</div>
-      ${r ? `<div class="card">
-        <p><b>${r.attacks}</b> attacks${r.hitRolls.length ? ` · hit rolls: ${dice(r.hitRolls)}` : ''}</p>
-        <p><b>${r.hits}</b> hits · wound rolls: ${dice(r.woundRolls)}</p>
-        <p><b>${r.wounds}</b> wounds · save rolls: ${dice(r.saveRolls)}</p>
-        <p><b>${r.failed}</b> failed saves (damage ${r.damage.join(', ') || '0'})${r.mortal.length ? ` · Devastating: ${r.mortal.join(', ')} mortal` : ''}</p>
-        ${c.target.unit && !r.applied ? `<div class="row">${button('Apply to target', 'applyResult', {}, 'primary')}<span class="muted">If your opponent rolls their own saves, record the damage on the unit card instead.</span></div>` : ''}
-        ${r.applied ? '<p class="muted">Applied to the target.</p>' : ''}
-      </div>` : ''}`;
+      ${p.notes.length ? `<ul class="notes">${p.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}
+      ${c.target.unit ? record(p) : ''}`;
+  }
+
+  // Record the outcome of real dice against a unit that is in the battle.
+  function record(p) {
+    const fixed = typeof p.damageValue === 'number' ? p.damageValue + p.damageBonus : '';
+    const number = (id, label, value) => `<label>${label} <input id="${id}" type="number" min="0" inputmode="numeric" value="${value}"></label>`;
+    return `<div class="card"><h3>Record the result</h3><div class="row">
+        ${number('r-saves', 'Failed saves', '')}
+        ${number('r-damage', 'Damage each', fixed)}
+        ${p.devastating ? number('r-critical', 'Critical wounds', '') : ''}
+        ${button('Apply to target', 'applyResult', {}, 'primary')}
+      </div></div>`;
   }
 
   UI.views.calc = () => {
@@ -208,51 +216,45 @@
     if (d.key === 'unit') { delete c.weapon; delete c.count; }
     if (d.key === 'weapon') delete c.count;
     if (d.key === 'target') for (const k of ['T', 'Sv', 'invuln', 'models', 'fnp']) delete c[`t_${k}`];
-    UI.screen.result = null;
   };
   UI.actions.calcSide = (d) => {
     UI.screen.calc = { side: d.side, melee: calc().melee };
-    UI.screen.result = null;
   };
   UI.actions.calcMelee = (d) => {
     const c = calc();
     c.melee = !!d.melee;
     delete c.weapon;
     delete c.count;
-    UI.screen.result = null;
   };
   UI.actions.calcReset = () => {
     const { side, unit, weapon, target, melee } = calc();
     UI.screen.calc = { side, unit, weapon, target, melee };
-    UI.screen.result = null;
-  };
-  UI.actions.roll = () => {
-    const c = current();
-    if (c.profile) UI.screen.result = Rules.simulate(c.profile);
   };
   UI.actions.applyResult = () => {
     const c = current();
-    const r = UI.screen.result;
-    if (!r || r.applied || !c.target.unit) return;
+    if (!c.target.unit) return;
+    const read = (id) => Math.max(0, Math.floor(Number(document.getElementById(id)?.value) || 0));
+    const [saves, damage, critical] = ['r-saves', 'r-damage', 'r-critical'].map(read);
+    if (!(saves + critical) || !damage) {
+      UI.screen.message = 'Enter the failed saves and the damage first.';
+      return;
+    }
     UI.change((g) => {
       const unit = g.armies[other(c.side)].units.find((u) => u.uid === c.target.unit.uid);
-      for (const damage of r.damage) Army.applyDamage(unit, damage);
-      // Devastating Wounds: each critical wound can damage only one model (24.10).
-      for (const damage of r.mortal) Army.applyDamage(unit, damage);
-      root.WHGame.log(g, `${c.unit.name} → ${unit.name}: ${r.failed} failed saves, ${r.mortal.length} devastating`);
+      // Devastating Wounds: each critical wound damages one model only, like a failed save (24.10).
+      for (let i = 0; i < saves + critical; i++) Army.applyDamage(unit, damage);
+      root.WHGame.log(g, `${c.unit.name} → ${unit.name}: ${saves} failed save(s)${critical ? `, ${critical} critical` : ''} at ${damage} damage`);
     });
-    r.applied = true;
+    UI.screen.message = 'Damage recorded. Undo is on the Turn Guide.';
   };
 
   // Open the calculator for a unit from the turn guide.
   UI.actions.attack = (d) => {
     UI.screen.calc = { side: d.side, unit: d.unit, melee: !!d.melee, target: calc().target };
-    UI.screen.result = null;
     UI.screen.view = 'calc';
   };
   UI.actions.targetSheet = (d) => {
     UI.screen.calc = { side: 'me', target: `sheet:${d.faction}:${d.sheet}` };
-    UI.screen.result = null;
     UI.screen.view = 'calc';
   };
 })(window);

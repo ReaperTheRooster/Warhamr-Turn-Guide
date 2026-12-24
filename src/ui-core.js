@@ -11,7 +11,7 @@
     data, views: {}, actions: {}, history: [],
     state: null,
     // Screen-only choices; not part of the saved game.
-    screen: { view: 'battle', armySide: 'me', search: '', searchFaction: '', sheet: null, open: {}, calc: {}, result: null, message: '' },
+    screen: { view: 'battle', armySide: 'me', search: '', searchFaction: '', sheet: null, open: {}, calc: {}, message: '' },
   };
 
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);

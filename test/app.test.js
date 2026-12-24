@@ -11,11 +11,6 @@ const weapon = (stats, keywords = [], range = 24) => ({ range, stats: { A: 1, BS
 const target = (over = {}) => ({ T: 4, Sv: 3, invuln: null, W: 2, models: 5, keywords: ['Infantry'], fnp: null, ...over });
 const profile = (w, t = target(), o = {}, count = 1) => Rules.profileAttack({ weapon: w, weapons: count }, t, o);
 const stratagem = (id) => CORE_STRATAGEMS.find((s) => s.id === id);
-const sequence = (values) => {
-  let i = 0;
-  return () => (values[i++ % values.length] - 1) / 6 + 0.01;
-};
-
 test('wound table', () => {
   assert.deepStrictEqual([[8, 4], [5, 4], [4, 4], [3, 4], [2, 4]].map(([s, t]) => Rules.woundTarget(s, t)), [2, 3, 4, 5, 6]);
 });
@@ -54,19 +49,10 @@ test('indirect and snap shooting limit hit rolls', () => {
   assert.strictEqual(profile(weapon(), target(), { snap: true }).hitNeeded, 6);
 });
 
-test('expected damage matches hand calculation', () => {
-  // 6 attacks: 4 hits, 2 wounds, 2/3 unsaved
-  const e = Rules.expected(profile(weapon({ A: 2 }), target(), {}, 3));
-  assert.ok(Math.abs(e.hits - 4) < 1e-9 && Math.abs(e.wounds - 2) < 1e-9 && Math.abs(e.damage - 2 / 3) < 1e-9);
-});
-
-test('simulation: lethal hits and devastating wounds', () => {
-  const w = weapon({ A: 2, D: 3 }, [{ id: 'lethal-hits' }, { id: 'devastating-wounds' }]);
-  // hits 6 (auto wound) and 3 (hit); wound roll 6 (critical); one save of 1
-  const r = Rules.simulate(profile(w), sequence([6, 3, 6, 1]));
-  assert.strictEqual(r.hits, 2);
-  assert.strictEqual(r.mortal.length, 1);
-  assert.strictEqual(r.failed, 1);
+test('attack dice: a total when fixed, a formula when random', () => {
+  assert.deepStrictEqual(Rules.attackDice(profile(weapon({ A: 2 }), target(), {}, 5)), { total: 10, formula: null });
+  const random = profile(weapon({ A: 'D6' }, [{ id: 'blast' }]), target({ models: 10 }), {}, 3);
+  assert.deepStrictEqual(Rules.attackDice(random), { total: null, formula: '3 × (D6 + 2)' });
 });
 
 test('every unit: valid models, known equipment, points and no default warnings', () => {
@@ -84,13 +70,15 @@ test('every unit: valid models, known equipment, points and no default warnings'
   }
 });
 
-test('every weapon profile can be calculated and rolled', () => {
+test('every weapon profile can be calculated', () => {
   for (const f of data.factions) {
     for (const w of Object.values(f.weapons)) {
       for (const p of w.profiles) {
         const attack = profile(p, target({ models: 10 }), { halfRange: true, charged: true }, 3);
-        assert.ok(Number.isFinite(Rules.expected(attack).damage), p.name);
-        assert.ok(Rules.simulate(attack).attacks >= 0, p.name);
+        assert.ok(attack.torrent || (attack.hitNeeded >= 2 && attack.hitNeeded <= 6), p.name);
+        assert.ok(attack.woundNeeded >= 2 && attack.woundNeeded <= 6, p.name);
+        const dice = Rules.attackDice(attack);
+        assert.ok(Number.isFinite(dice.total) || dice.formula, p.name);
       }
     }
   }

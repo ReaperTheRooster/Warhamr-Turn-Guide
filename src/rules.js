@@ -1,27 +1,8 @@
-// Attack sequence maths for Warhammer 40,000 11th edition (Core Rules 04-06, 13.08, 24).
+// The numbers needed for each step of an attack for Warhammer 40,000 11th edition (Core Rules 04-06, 13.08, 24).
 (function (root) {
   'use strict';
 
   const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
-  const d6 = (rng) => Math.floor(rng() * 6) + 1;
-
-  // "D6+2", "2D3", 4 -> { count, sides, plus }
-  function parseDice(value) {
-    if (typeof value === 'number') return { count: 0, sides: 0, plus: value };
-    const m = /^(\d*)D(\d+)(?:\+(\d+))?$/i.exec(String(value).trim());
-    if (!m) return { count: 0, sides: 0, plus: Number(value) || 0 };
-    return { count: Number(m[1] || 1), sides: Number(m[2]), plus: Number(m[3] || 0) };
-  }
-  const average = (value) => {
-    const d = parseDice(value);
-    return (d.count * (d.sides + 1)) / 2 + d.plus;
-  };
-  function rollDice(value, rng) {
-    const d = parseDice(value);
-    let total = d.plus;
-    for (let i = 0; i < d.count; i++) total += Math.floor(rng() * d.sides) + 1;
-    return total;
-  }
 
   // 05.02 wound table
   function woundTarget(strength, toughness) {
@@ -163,107 +144,14 @@
     };
   }
 
-  const passChance = (needed) => (needed === null ? 0 : (7 - needed) / 6);
-
-  // Probability of success and of a critical for one D6 test, including re-rolls.
-  function odds(needed, crit, reroll, minUnmodified) {
-    let success = 0;
-    let critical = 0;
-    const isSuccess = (r) => r >= crit || (r >= needed && r >= minUnmodified);
-    for (let first = 1; first <= 6; first++) {
-      const again = (reroll === 'ones' && first === 1) || (reroll === 'fail' && !isSuccess(first)) || (reroll === 'all' && !isSuccess(first));
-      const faces = again ? [1, 2, 3, 4, 5, 6] : [first];
-      for (const r of faces) {
-        if (isSuccess(r)) success += 1 / 6 / faces.length;
-        if (r >= crit) critical += 1 / 6 / faces.length;
-      }
-    }
-    return { success, critical };
+  // How many attack dice to pick up. A random Attacks value is rolled once per weapon first.
+  function attackDice(p) {
+    if (typeof p.attacksValue === 'number') return { total: p.weapons * (p.attacksValue + p.extraAttacks), formula: null };
+    const each = p.extraAttacks ? `${p.attacksValue} + ${p.extraAttacks}` : String(p.attacksValue);
+    return { total: null, formula: p.weapons === 1 ? each : `${p.weapons} × (${each})` };
   }
 
-  function expected(p) {
-    const attacks = p.weapons * (average(p.attacksValue) + p.extraAttacks);
-    let hits = attacks;
-    let autoWounds = 0;
-    if (!p.torrent) {
-      const h = odds(p.hitNeeded, p.critHit, p.rerollHits, p.minUnmodifiedHit);
-      hits = attacks * h.success + attacks * h.critical * average(p.sustained || 0);
-      if (p.lethal) {
-        autoWounds = attacks * h.critical;
-        hits -= autoWounds;
-      }
-    }
-    const w = odds(p.woundNeeded, p.critWound, p.rerollWounds, 2);
-    const mortalHits = p.devastating ? hits * w.critical : 0;
-    const wounds = autoWounds + hits * w.success - mortalHits;
-    const unsaved = wounds * (1 - passChance(p.saveNeeded));
-    const fnpFactor = p.fnp ? 1 - passChance(p.fnp) : 1;
-    const damage = (unsaved + mortalHits) * (average(p.damageValue) + p.damageBonus) * fnpFactor;
-    return { attacks, hits: hits + autoWounds, wounds: wounds + mortalHits, unsaved: unsaved + mortalHits, damage };
-  }
-
-  // Roll the whole sequence. Returns the dice and the list of damaging results to allocate.
-  function simulate(p, rng = Math.random) {
-    let attacks = 0;
-    for (let i = 0; i < p.weapons; i++) attacks += rollDice(p.attacksValue, rng) + p.extraAttacks;
-
-    const rollTest = (needed, crit, reroll, minUnmodified) => {
-      const ok = (r) => r >= crit || (r >= needed && r >= minUnmodified);
-      let r = d6(rng);
-      if ((reroll === 'ones' && r === 1) || ((reroll === 'fail' || reroll === 'all') && !ok(r))) r = d6(rng);
-      return { roll: r, success: ok(r), critical: r >= crit };
-    };
-
-    const hitRolls = [];
-    let toWound = 0;
-    let autoWounds = 0;
-    if (p.torrent) toWound = attacks;
-    else {
-      for (let i = 0; i < attacks; i++) {
-        const h = rollTest(p.hitNeeded, p.critHit, p.rerollHits, p.minUnmodifiedHit);
-        hitRolls.push(h.roll);
-        if (!h.success) continue;
-        if (h.critical && p.sustained) toWound += rollDice(p.sustained, rng);
-        if (h.critical && p.lethal) autoWounds++;
-        else toWound++;
-      }
-    }
-
-    const woundRolls = [];
-    let saves = autoWounds;
-    let devastating = 0;
-    for (let i = 0; i < toWound; i++) {
-      const w = rollTest(p.woundNeeded, p.critWound, p.rerollWounds, 2);
-      woundRolls.push(w.roll);
-      if (!w.success) continue;
-      if (w.critical && p.devastating) devastating++;
-      else saves++;
-    }
-
-    const damageRoll = () => {
-      let dmg = rollDice(p.damageValue, rng) + p.damageBonus;
-      if (p.fnp) {
-        let kept = 0;
-        for (let i = 0; i < dmg; i++) if (d6(rng) < p.fnp) kept++;
-        dmg = kept;
-      }
-      return dmg;
-    };
-
-    const saveRolls = [];
-    for (let i = 0; i < saves; i++) saveRolls.push(d6(rng));
-    saveRolls.sort((a, b) => a - b);
-    const failed = saveRolls.filter((r) => p.saveNeeded === null || r < p.saveNeeded).length;
-
-    const damage = [];
-    for (let i = 0; i < failed; i++) damage.push(damageRoll());
-    const mortal = [];
-    for (let i = 0; i < devastating; i++) mortal.push(damageRoll());
-
-    return { attacks, hitRolls, hits: toWound + autoWounds, woundRolls, wounds: saves + devastating, saveRolls, failed, damage, mortal };
-  }
-
-  const api = { rollDice, woundTarget, profileAttack, expected, simulate };
+  const api = { woundTarget, profileAttack, attackDice };
   root.WHRules = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -186,7 +186,6 @@
     unit.notes = text(saved.notes);
     const flags = saved.flags || {};
     for (const key of ['reserves', 'shot', 'charged', 'fought', 'tested', 'reanimated']) if (flags[key] === true) unit.flags[key] = true;
-    for (const key of ['advanceRoll', 'chargeRoll']) if (Number.isFinite(flags[key])) unit.flags[key] = number(flags[key], 0);
     if (['stationary', 'normal', 'advance', 'fallback', 'ingress'].includes(flags.move)) unit.flags.move = flags.move;
     unit.leaders = (saved.leaders || []).map((l) => restoreUnit(data, faction, l)).filter(Boolean);
     return unit;

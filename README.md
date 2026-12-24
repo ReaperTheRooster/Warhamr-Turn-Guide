@@ -8,7 +8,7 @@ A turn assistant for Warhammer 40,000 (11th edition) that keeps a game moving. I
 
 1. **Armies:** pick a faction for yourself and your opponent, choose detachments, add units, set unit sizes and equipment, attach leaders.
 2. **Turn Guide:** choose who goes first, then work through Command, Movement, Shooting, Charge and Fight. Each phase shows a checklist, the stratagems you can use right now, and the actions for each unit.
-3. **Shoot… / Fight…** on a unit opens the **Calculator** with the needed hit, wound and save rolls. Roll in the app and apply the damage, or roll real dice and enter failed saves on the unit card.
+3. **Shoot… / Fight…** on a unit opens the **Calculator** with the needed hit, wound and save rolls. You roll your own dice: the Calculator shows how many to pick up and the number needed at each step in large type, then takes the failed saves and applies the damage.
 4. **Unit Search** finds any datasheet in the four factions.
 
 ## What it tracks

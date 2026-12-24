@@ -5,7 +5,6 @@
   const UI = root.WHUI;
   const Army = root.WHArmy;
   const Game = root.WHGame;
-  const Rules = root.WHRules;
   const { PHASES, STEPS, ARMY_RULES } = root.WHContent;
   const { esc, button } = UI;
   const { PHASE_ICONS, emblem } = root.WHArt;
@@ -77,18 +76,22 @@
         const parts = [];
         if (active && Game.needsBattleShock(unit)) {
           const ld = Math.min(...[unit, ...unit.leaders].map((u) => UI.sheet(u).profiles[0].Ld));
-          parts.push(`<span class="warn">Battle-shock test (Ld ${ld}+)${unit.flags.tested ? ' ✓' : ''}</span>`,
-            button('Roll 2D6', 'shockRoll', { ...ids, ld }), button('Passed', 'shock', { ...ids, pass: '1' }), button('Failed', 'shock', { ...ids, pass: '' }));
+          parts.push(`<span class="roll">Battle-shock: roll 2D6, need <b>${ld}+</b>${unit.flags.tested ? ' ✓' : ''}</span>`,
+            button('Passed', 'shock', { ...ids, pass: '1' }), button('Failed', 'shock', { ...ids, pass: '' }));
         }
         if (active && faction === 'necrons' && Army.strength(unit).belowStart && !Army.strength(unit).destroyed &&
             UI.sheet(unit).abilities.some((a) => a.id.startsWith('reanimation-protocols'))) {
-          parts.push(unit.flags.reanimated ? '<span class="muted">Reanimated this turn</span>' : button('Reanimate D3 (end of phase)', 'reanimate', ids, 'primary'));
+          parts.push(unit.flags.reanimated
+            ? '<span class="muted">Reanimated this turn</span>'
+            : `<span class="roll">End of phase: roll <b>D3</b>, then heal</span>${[1, 2, 3].map((n) => button(n, 'reanimate', { ...ids, n }, 'primary')).join('')}`);
         }
         return parts.join('');
       }
       case 'movement':
         if (!active) return '';
-        return move('stationary', 'Stationary') + move('normal', 'Normal') + move('advance', 'Advance') + move('fallback', 'Fall back') +
+        const M = Math.min(...[unit, ...unit.leaders].map((u) => UI.sheet(u).profiles[0].M));
+        return `<span class="roll">Move <b>${M}"</b> · Advance <b>${M}" + D6</b></span>` +
+          move('stationary', 'Stationary') + move('normal', 'Normal') + move('advance', 'Advance') + move('fallback', 'Fall back') +
           button('To reserves', 'reserve', ids);
       case 'shooting':
         if (!active) return '';
@@ -103,7 +106,7 @@
         if ((advanced && !canAdvanceCharge) || (fellBack && !canFallbackCharge)) {
           return `<span class="warn">${advanced ? 'Advanced' : 'Fell back'}: cannot charge</span>`;
         }
-        return button('Roll charge 2D6', 'chargeRoll', ids) + (unit.flags.chargeRoll ? `<b>${unit.flags.chargeRoll}"</b>` : '') + flag('charged', 'Charge made');
+        return '<span class="roll">Within 12": roll <b>2D6</b> for distance</span>' + flag('charged', 'Charge made');
       }
       case 'fight':
         return button('Fight…', 'attack', { ...ids, melee: '1' }, 'primary') + flag('fought', 'Has fought');
@@ -160,7 +163,6 @@
   UI.actions.next = () => {
     UI.change((g) => Game.nextPhase(g));
     UI.screen.calc = {};
-    UI.screen.result = null;
   };
   UI.actions.cp = (d) => UI.change((g) => Game.changeCp(g, d.side, Number(d.n), 'manual'));
   UI.actions.vp = (d) =>
@@ -186,7 +188,6 @@
       if (block) UI.screen.message = block;
       else if (d.id === 'fire-overwatch') {
         UI.screen.calc = { side: 'me', unit: unit.uid, melee: false, snap: true };
-        UI.screen.result = null;
         UI.screen.view = 'calc';
       }
     });
@@ -194,10 +195,7 @@
   UI.actions.move = (d) =>
     inUnit(d, (unit) => {
       if (d.move === 'ingress') return Game.arrive(unit);
-      // Only Orks re-roll advances, so pressing Advance again keeps the first roll for everyone else.
-      const rolled = unit.flags.move === 'advance' && UI.state.armies[d.side].faction !== 'orks';
       unit.flags.move = d.move;
-      if (d.move === 'advance' && !rolled) unit.flags.advanceRoll = Rules.rollDice('D6', Math.random);
     });
   UI.actions.reserve = (d) =>
     inUnit(d, (unit) => {
@@ -208,24 +206,13 @@
     inUnit(d, (unit) => {
       unit.flags[d.flag] = !unit.flags[d.flag];
     });
-  UI.actions.chargeRoll = (d) =>
-    inUnit(d, (unit, g) => {
-      unit.flags.chargeRoll = Rules.rollDice('2D6', Math.random);
-      Game.log(g, `${unit.name} rolled ${unit.flags.chargeRoll}" to charge`);
-    });
   UI.actions.shock = (d) => inUnit(d, (unit, g) => Game.battleShock(g, unit, !!d.pass));
-  UI.actions.shockRoll = (d) =>
-    inUnit(d, (unit, g) => {
-      const roll = Rules.rollDice('2D6', Math.random);
-      Game.battleShock(g, unit, roll >= Number(d.ld));
-      UI.screen.message = `${unit.name} rolled ${roll} against Leadership ${d.ld}+: ${unit.shocked ? 'battle-shocked' : 'passed'}.`;
-    });
   UI.actions.reanimate = (d) =>
     inUnit(d, (unit, g) => {
-      const roll = Rules.rollDice('D3', Math.random);
+      const roll = Number(d.n);
       const healed = Army.heal(unit, roll);
       unit.flags.reanimated = true;
       Game.log(g, `${unit.name} reanimated: rolled ${roll}, healed ${healed}`);
-      UI.screen.message = `${unit.name}: rolled ${roll}, healed ${healed} wound(s).`;
+      UI.screen.message = `${unit.name}: healed ${healed} wound(s).`;
     });
 })(window);

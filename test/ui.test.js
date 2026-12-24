@@ -92,9 +92,7 @@ test('interface', { skip: !browser.executable && 'No Edge or Chrome found (set B
     await page.click('[data-act=armyRule][data-id=devastator]');
     await page.click('[data-act=next]');
     await page.click('[data-act=move][data-move=advance]');
-    const roll = await state('s.armies.me.units[0].flags.advanceRoll');
-    for (let i = 0; i < 4; i++) await page.click('[data-act=move][data-move=advance]');
-    assert.strictEqual(await state('s.armies.me.units[0].flags.advanceRoll'), roll, 'no free advance re-rolls');
+    assert.match(await page.text(), /Advance 6" \+ D6/);
     await page.click('[data-act=move][data-move=stationary]');
     await page.click('[data-act=next]');
     await shot('shooting');
@@ -102,14 +100,16 @@ test('interface', { skip: !browser.executable && 'No Edge or Chrome found (set B
     assert.match(await page.text(), /hit on/i);
     assert.doesNotMatch(await page.js('document.querySelector("#c-weapon").selectedOptions[0].text'), /pistol/i, 'main weapon is the default');
     await page.set('#c-count', '5');
-    await page.click('[data-act=roll]');
-    assert.match(await page.text(), /save rolls/, 'one click rolls straight after editing a field');
+    assert.match(await page.text(), /record the result/i);
+    const wounds = () => state('s.armies.them.units[0].models.reduce((n, m) => n + m.w, 0)');
+    const before = await wounds();
+    await page.set('#r-saves', '2');
     await page.click('[data-act=applyResult]');
-    assert.match(await page.text(), /Applied to the target/);
+    assert.strictEqual(await wounds(), before - 2, 'two failed saves recorded');
+    assert.strictEqual(await page.js('document.querySelectorAll("[data-act=roll]").length'), 0);
     await shot('calculator');
     await page.click('nav button', 'Turn Guide');
     await page.click('[data-act=next]');
-    await page.click('[data-act=chargeRoll]');
     await page.click('[data-act=flag][data-flag=charged]');
     await page.click('[data-act=next]');
     await page.click('[data-act=attack][data-melee]');
@@ -222,7 +222,6 @@ test('interface', { skip: !browser.executable && 'No Edge or Chrome found (set B
             for (const key of [...select.options].map((o) => o.value)) {
               UI.screen.calc.weapon = key;
               visit('calc');
-              attempt(u.name + ' roll', () => UI.actions.roll());
             }
           }
         }

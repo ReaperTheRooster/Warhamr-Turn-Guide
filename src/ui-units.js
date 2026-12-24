@@ -75,7 +75,7 @@
       status.destroyed ? 'Destroyed' : status.atHalf ? 'Half strength or less' : '',
       unit.shocked ? 'Battle-shocked' : '',
       unit.flags.reserves ? 'In reserves' : '',
-      unit.flags.move ? { stationary: 'Stationary', normal: 'Moved', advance: `Advanced ${unit.flags.advanceRoll || ''}"`, fallback: 'Fell back', ingress: 'Arrived' }[unit.flags.move] : '',
+      unit.flags.move ? { stationary: 'Stationary', normal: 'Moved', advance: 'Advanced', fallback: 'Fell back', ingress: 'Arrived' }[unit.flags.move] : '',
       unit.flags.shot ? 'Has shot' : '',
       unit.flags.charged ? 'Charged (Fights First)' : '',
       unit.flags.fought ? 'Has fought' : '',
