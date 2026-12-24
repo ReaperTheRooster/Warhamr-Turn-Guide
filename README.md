@@ -19,13 +19,18 @@ A turn assistant for Warhammer 40,000 (11th edition) that keeps a game moving. I
 - Army rules: Waaagh!, Reanimation Protocols, Doctrina Imperatives, Combat Doctrines
 - Weapon abilities in the calculator (Rapid Fire, Blast, Melta, Heavy, Lethal and Sustained Hits, Anti, Devastating Wounds and the rest), cover, and the ±1 cap on hit and wound rolls
 
+## Artwork
+
+The banner, faction emblems and phase icons in `assets/` and `src/art.js` were drawn for this project. They use no Games Workshop artwork or symbols and no third-party images.
+
 ## What it does not do
 
 - **Datasheet abilities and detachment rules are not applied for you.** Their names are shown in the relevant phase; use the calculator's modifiers for their effects.
 - **Detachment stratagems show name, CP and timing only.** Read the effect in your codex.
 - Hazardous rolls, Deadly Demise, terrain, movement distances and coherency are up to you.
+- Combat Patrol and Legends datasheets are left out.
 - Space Marines means the generic datasheets; chapter-specific units (Blood Angels, Space Wolves and so on) are not included.
-- Attaching leaders is not limited to one Leader and one Support unit, so check that yourself.
+- It warns when more than two characters are attached, but cannot tell a Leader from a Support unit.
 - Points and equipment limits come from community data. Check your list in the official app before a tournament.
 
 ## Sources
@@ -39,10 +44,14 @@ A turn assistant for Warhammer 40,000 (11th edition) that keeps a game moving. I
 ```sh
 git clone --depth 1 https://github.com/wn-mitch/40kdc-data ../40kdc-data
 node tools/build-data.js ../40kdc-data
-node --test test/app.test.js
+npm test
 ```
 
 Rules text in `src/content.js` and `src/rules.js` is maintained by hand.
+
+## Testing
+
+`npm test` needs Node 22 or later. It runs the rules tests, then drives the app in headless Edge or Chrome: every datasheet and weapon, a full five-round battle per faction, saving and importing, and a phone-width layout check. Set `BROWSER` to the browser's path if it is not found, and `SHOTS` to a folder to save screenshots. `npm run test:logic` skips the browser.
 
 ---
 

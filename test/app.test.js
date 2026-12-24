@@ -69,14 +69,28 @@ test('simulation: lethal hits and devastating wounds', () => {
   assert.strictEqual(r.failed, 1);
 });
 
-test('every unit in every faction can be created', () => {
+test('every unit: valid models, known equipment, points and no default warnings', () => {
   for (const f of data.factions) {
     for (const s of f.units) {
       const u = Army.createUnit(data, f.id, s.id);
-      assert.ok(u.models.length > 0 && u.models.every((m) => m.w > 0 && m.T > 0), `${f.id}/${s.id}`);
-      assert.ok(Army.unitPoints(data, u, 1) >= 0);
+      const label = `${f.id}/${s.id}`;
+      assert.ok(u.models.length > 0 && u.models.every((m) => m.w > 0 && m.T > 0), label);
+      assert.ok(Army.unitPoints(data, u, 1) > 0, label);
+      assert.deepStrictEqual(Army.loadoutWarnings(data, u), [], label);
       for (const items of Object.values(u.loadout)) {
-        for (const id of Object.keys(items)) assert.ok(f.weapons[id] || f.wargear[id] || typeof id === 'string');
+        for (const id of Object.keys(items)) assert.ok(f.weapons[id] || f.wargear[id], `${label}: ${id}`);
+      }
+    }
+  }
+});
+
+test('every weapon profile can be calculated and rolled', () => {
+  for (const f of data.factions) {
+    for (const w of Object.values(f.weapons)) {
+      for (const p of w.profiles) {
+        const attack = profile(p, target({ models: 10 }), { halfRange: true, charged: true }, 3);
+        assert.ok(Number.isFinite(Rules.expected(attack).damage), p.name);
+        assert.ok(Rules.simulate(attack).attacks >= 0, p.name);
       }
     }
   }
@@ -160,10 +174,76 @@ test('army rule durations', () => {
 });
 
 test('models get the matching stat line', () => {
-  const squad = Army.createUnit(data, 'adeptus-astartes', 'vow-sworn-crusader-squad');
-  assert.ok(squad.models.every((m) => m.T === 4 && m.max === 2));
+  const squad = Army.createUnit(data, 'adeptus-astartes', 'crusader-squad');
+  const sheet = Army.findDatasheet(data, 'adeptus-astartes', 'crusader-squad');
+  const stat = (name) => sheet.profiles.find((p) => p.name === name);
+  assert.ok(squad.models.every((m) => m.T === stat(m.name === 'Neophyte' ? 'Neophyte' : 'Initiate').T && m.max === 2));
   const boyz = Army.createUnit(data, 'orks', 'boyz');
   assert.deepStrictEqual([...new Set(boyz.models.map((m) => `${m.name}:${m.max}`))], ['Boy:1', 'Nob:3']);
   const servitors = Army.createUnit(data, 'adeptus-mechanicus', 'servitor-battleclade');
   assert.ok(servitors.models.filter((m) => m.name === 'Gun Servitor').every((m) => m.max === 1));
+});
+
+test('unit-wide equipment limits are enforced', () => {
+  const squad = Army.createUnit(data, 'adeptus-astartes', 'infiltrator-squad');
+  squad.loadout.Infiltrator['helix-gauntlet'] = 3;
+  assert.strictEqual(Army.loadoutWarnings(data, squad).length, 1);
+});
+
+test('switching off an army rule in the same phase does not use it up', () => {
+  const g = Game.newGame('adeptus-astartes', 'orks');
+  Game.startBattle(g, 'me');
+  Game.setArmyRule(g, 'tactical');
+  Game.setArmyRule(g, 'tactical');
+  assert.deepStrictEqual(g.armyRuleUsed, []);
+  Game.setArmyRule(g, 'tactical');
+  Game.nextPhase(g);
+  Game.setArmyRule(g, 'tactical');
+  assert.deepStrictEqual(g.armyRuleUsed, ['tactical']);
+});
+
+test('reserves: start off the board and arrive with Rapid Ingress', () => {
+  const g = Game.newGame();
+  const unit = Army.createUnit(data, 'adeptus-astartes', 'terminator-squad');
+  unit.startsInReserves = true;
+  g.armies.me.units.push(unit);
+  Game.startBattle(g, 'me');
+  assert.strictEqual(unit.flags.reserves, true);
+  for (let i = 0; i < 11; i++) Game.nextPhase(g);
+  assert.deepStrictEqual([g.round, g.turn, Game.phaseId(g)], [2, 'me', 'movement']);
+  g.turn = 'them';
+  assert.strictEqual(Game.useStratagem(g, data, stratagem('rapid-ingress'), unit), null);
+  assert.deepStrictEqual(unit.flags, { move: 'ingress' });
+});
+
+test('stratagems that act on a unit need one; Insane Bravery passes the test', () => {
+  const g = Game.newGame();
+  const unit = Army.createUnit(data, 'adeptus-astartes', 'intercessor-squad');
+  g.armies.me.units.push(unit);
+  Game.startBattle(g, 'me');
+  assert.strictEqual(Game.stratagemBlock(g, data, stratagem('insane-bravery'), null), 'Choose a unit');
+  assert.strictEqual(Game.useStratagem(g, data, stratagem('insane-bravery'), unit), null);
+  assert.strictEqual(unit.flags.tested, true);
+});
+
+test('a saved game survives a round trip; bad values are discarded', () => {
+  const g = Game.newGame('orks', 'necrons');
+  const boyz = Army.createUnit(data, 'orks', 'boyz');
+  const boss = Army.createUnit(data, 'orks', 'warboss');
+  g.armies.me.units.push(boyz, boss);
+  Army.attachLeader(data, g.armies.me, boyz.uid, boss.uid);
+  Army.setModelCount(data, boyz, 'Boy', 18);
+  Army.applyMortals(boyz, 2);
+  Game.startBattle(g, 'me');
+  assert.deepStrictEqual(Game.restore(data, JSON.parse(JSON.stringify(g))), g);
+
+  const bad = JSON.parse(JSON.stringify(g));
+  bad.round = '<img>';
+  bad.cp.me = -5;
+  bad.armies.me.units[0].uid = '"><script>';
+  bad.armies.me.units.push({ sheet: 'no-such-unit' });
+  const safe = Game.restore(data, bad);
+  assert.deepStrictEqual([safe.round, safe.cp.me, safe.armies.me.units.length], [1, 0, 1]);
+  assert.ok(/^[a-z0-9]+$/i.test(safe.armies.me.units[0].uid));
+  assert.strictEqual(Game.restore(data, { version: 2 }), null);
 });

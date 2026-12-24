@@ -59,7 +59,7 @@
       uid: uid(), faction: factionId, sheet: datasheetId, name: sheet.name,
       counts, loadout: defaultLoadout(sheet, counts), models: createModels(sheet, counts),
       leaders: [], enhancement: null, warlord: false, notes: '',
-      shocked: false, flags: {},
+      startsInReserves: false, shocked: false, flags: {},
     };
   }
 
@@ -78,13 +78,19 @@
     const total = Object.values(unit.counts).reduce((a, b) => a + b, 0);
     const warnings = [];
     for (const limit of sheet.limits) {
-      const items = unit.loadout[limit.model] || {};
-      const ids = [...new Set(limit.choices.flat().map((c) => c.id))];
-      const used = ids.reduce((n, id) => n + (items[id] || 0), 0);
+      // A limit names one model type, or applies to the whole unit.
+      const models = sheet.models.filter((m) => !limit.model || m.name === limit.model);
+      const held = (id) => models.reduce((n, m) => n + (unit.loadout[m.name][id] || 0), 0);
+      // A choice can list the default weapon alongside the upgrade; only the upgrade counts.
+      const stock = models.flatMap((m) => m.template.map((t) => t.id));
+      const upgrades = new Map(limit.choices.flat().filter((c) => !stock.includes(c.id)).map((c) => [c.id, c.count]));
+      const ids = [...upgrades.keys()];
+      const used = ids.reduce((n, id) => n + Math.ceil(held(id) / upgrades.get(id)), 0);
       const tier = [...(limit.breakpoints || [])].sort((a, b) => a.models - b.models).filter((b) => total >= b.models).pop();
       const allowed = tier ? tier.choices : 0;
-      if (used > allowed) warnings.push(`${limit.model}: ${used} × ${ids.join(' / ')} selected, limit is ${allowed} at ${total} models`);
+      if (used > allowed) warnings.push(`${limit.model || 'Unit'}: ${used} × ${ids.join(' / ')} selected, limit is ${allowed} at ${total} models`);
     }
+    if (unit.leaders.length > 2) warnings.push('More than one Leader and one Support unit attached');
     return warnings;
   }
 

@@ -8,9 +8,10 @@
   const Rules = root.WHRules;
   const { PHASES, STEPS, ARMY_RULES } = root.WHContent;
   const { esc, button } = UI;
+  const { PHASE_ICONS, emblem } = root.WHArt;
 
   function scoreBar(g) {
-    const side = (who, label) => `<div class="score"><b>${label}</b>
+    const side = (who, label) => `<div class="score"><b>${emblem(g.armies[who].faction)}${label}</b>
       <span>CP <strong>${g.cp[who]}</strong> ${button('−', 'cp', { side: who, n: -1 })}${button('+', 'cp', { side: who, n: 1 })}</span>
       ${['primary', 'secondary'].map((k) => `<span>${k === 'primary' ? 'Primary' : 'Secondary'} <strong>${g.vp[who][k]}</strong> ${button('−', 'vp', { side: who, kind: k, n: -1 })}${button('+', 'vp', { side: who, kind: k, n: 1 })}</span>`).join('')}
       <span>VP <strong>${Game.totalVp(g, who)}</strong></span></div>`;
@@ -32,7 +33,7 @@
 
   function checklist(g) {
     const phase = Game.phaseId(g);
-    return `<section class="card"><h3>${g.turn === 'me' ? 'My' : "Opponent's"} ${PHASES[g.phase].name} phase</h3>
+    return `<section class="card"><h3>${PHASE_ICONS[phase]}${g.turn === 'me' ? 'My' : "Opponent's"} ${PHASES[g.phase].name} phase</h3>
       ${STEPS[phase][g.turn === 'me' ? 'mine' : 'theirs']
         .map((text, i) => {
           const key = `${g.round}-${g.turn}-${phase}-${i}`;
@@ -52,7 +53,7 @@
         return `<div class="strat"><div><b>${esc(s.name)}</b> <span class="badge">${s.cp + (extra ? s.extraCp || 0 : 0)} CP</span>
           ${s.detachment ? `<span class="muted">${esc(s.detachment)}</span>` : ''}
           <p>${s.text ? esc(s.text) : `Detachment stratagem${s.keywords.length ? ` for ${esc(s.keywords.join(' / '))}` : ''}. See your codex for the effect.`}</p>
-          ${s.extraCp ? `<label><input type="checkbox" data-change="stratExtra" data-id="${s.id}"${extra ? ' checked' : ''}> +${s.extraCp} CP — ${esc(s.extraLabel)}</label>` : ''}</div>
+          ${s.extraCp ? `<label><input type="checkbox" data-change="stratExtra" data-id="${s.id}"${extra ? ' checked' : ''}> +${s.extraCp} CP: ${esc(s.extraLabel)}</label>` : ''}</div>
           <div class="row"><select id="t-${s.id}" data-change="stratTarget" data-id="${s.id}">${UI.options([['', 'No unit / not tracked'], ...units.map((u) => [u.uid, u.name])], chosen ? chosen.uid : '')}</select>
           ${block ? `<span class="muted">${esc(block)}</span>` : button('Use', 'stratagem', { id: s.id }, 'primary')}</div></div>`;
       })
@@ -68,7 +69,10 @@
     const faction = g.armies[side].faction;
     const fellBack = unit.flags.move === 'fallback';
     const advanced = unit.flags.move === 'advance';
-    switch (Game.phaseId(g)) {
+    const phase = Game.phaseId(g);
+    // A unit in reserves can only arrive (in my turn, or theirs with Rapid Ingress).
+    if (unit.flags.reserves) return phase === 'movement' ? move('ingress', 'Arrive (Ingress)') : '';
+    switch (phase) {
       case 'command': {
         const parts = [];
         if (active && Game.needsBattleShock(unit)) {
@@ -84,17 +88,15 @@
       }
       case 'movement':
         if (!active) return '';
-        if (unit.flags.reserves) return move('ingress', 'Arrive (Ingress)');
         return move('stationary', 'Stationary') + move('normal', 'Normal') + move('advance', 'Advance') + move('fallback', 'Fall back') +
           button('To reserves', 'reserve', ids);
       case 'shooting':
         if (!active) return '';
-        if (unit.flags.reserves) return '';
         return (fellBack && !(faction === 'adeptus-astartes' && g.armyRule === 'tactical') ? '<span class="warn">Fell back: cannot shoot</span>' : '') +
           (advanced ? '<span class="warn">Advanced: Assault weapons only</span>' : '') +
           button('Shoot…', 'attack', ids, 'primary') + flag('shot', 'Done shooting');
       case 'charge': {
-        if (!active || unit.flags.reserves) return '';
+        if (!active) return '';
         const mine = side === 'me';
         const canAdvanceCharge = mine && (g.armyRule === 'waaagh' || g.armyRule === 'assault');
         const canFallbackCharge = mine && g.armyRule === 'tactical';
@@ -104,7 +106,6 @@
         return button('Roll charge 2D6', 'chargeRoll', ids) + (unit.flags.chargeRoll ? `<b>${unit.flags.chargeRoll}"</b>` : '') + flag('charged', 'Charge made');
       }
       case 'fight':
-        if (unit.flags.reserves) return '';
         return button('Fight…', 'attack', { ...ids, melee: '1' }, 'primary') + flag('fought', 'Has fought');
       default:
         return '';
@@ -121,18 +122,25 @@
     return `<section>${button(`${UI.screen.open[key] ? '▾' : '▸'} ${title} (${units.length})`, 'toggle', { key }, 'link')}${UI.screen.open[key] ? cards || empty : ''}</section>`;
   }
 
+  function startScreen(g) {
+    const army = (side, label) => {
+      const { faction, units } = g.armies[side];
+      return `<div class="army">${emblem(faction, 'emblem huge')}<b>${label}</b><span>${esc(UI.faction(faction).name)}</span>
+        <span class="muted">${units.length} unit${units.length === 1 ? '' : 's'}</span></div>`;
+    };
+    return `<section class="hero"><h2>Prepare for battle</h2></section>
+      <section class="card versus">${army('me', 'My army')}<strong>VS</strong>${army('them', 'Opponent')}</section>
+      <p class="center">Build both armies on the <b>Armies</b> tab, then choose who takes the first turn.</p>
+      <div class="row center">${button('I go first', 'start', { first: 'me' }, 'primary')} ${button('Opponent goes first', 'start', { first: 'them' }, 'primary')}</div>`;
+  }
+
   UI.views.battle = () => {
     const g = UI.state;
-    if (!g.started) {
-      return `<section class="card"><h2>Start a battle</h2>
-        <p>Build both armies on the <b>Armies</b> tab, then choose who takes the first turn.</p>
-        <p>My army: <b>${esc(UI.faction(g.armies.me.faction).name)}</b> (${g.armies.me.units.length} units) · Opponent: <b>${esc(UI.faction(g.armies.them.faction).name)}</b> (${g.armies.them.units.length} units)</p>
-        <div class="row">${button('I go first', 'start', { first: 'me' }, 'primary')} ${button('Opponent goes first', 'start', { first: 'them' }, 'primary')}</div></section>`;
-    }
+    if (!g.started) return startScreen(g);
     const active = g.turn;
     return `<div class="turnbar">
         <b>Battle round ${g.round}/${Game.MAX_ROUNDS} · ${active === 'me' ? 'My turn' : "Opponent's turn"}</b>
-        <ol>${PHASES.map((p, i) => `<li class="${i === g.phase ? 'on' : i < g.phase ? 'past' : ''}">${p.name}</li>`).join('')}</ol>
+        <ol>${PHASES.map((p, i) => `<li class="${i === g.phase ? 'on' : i < g.phase ? 'past' : ''}">${PHASE_ICONS[p.id]}<span>${p.name}</span></li>`).join('')}</ol>
         <div class="row">${button('↶ Undo', 'undo')} ${g.over ? '<b>Battle over</b>' : button(g.phase === PHASES.length - 1 ? 'End turn →' : 'Next phase →', 'next', {}, 'primary')}</div>
       </div>
       ${scoreBar(g)}
@@ -176,14 +184,20 @@
       const unit = g.armies.me.units.find((u) => u.uid === UI.screen.open[`target-${d.id}`]) || null;
       const block = Game.useStratagem(g, UI.data, strat, unit, !!UI.screen.open[`extra-${d.id}`]);
       if (block) UI.screen.message = block;
-      else if (d.id === 'insane-bravery' && unit) Game.battleShock(g, unit, true);
+      else if (d.id === 'fire-overwatch') {
+        UI.screen.calc = { side: 'me', unit: unit.uid, melee: false, snap: true };
+        UI.screen.result = null;
+        UI.screen.view = 'calc';
+      }
     });
   };
   UI.actions.move = (d) =>
     inUnit(d, (unit) => {
+      if (d.move === 'ingress') return Game.arrive(unit);
+      // Only Orks re-roll advances, so pressing Advance again keeps the first roll for everyone else.
+      const rolled = unit.flags.move === 'advance' && UI.state.armies[d.side].faction !== 'orks';
       unit.flags.move = d.move;
-      if (d.move === 'advance') unit.flags.advanceRoll = Rules.rollDice('D6', Math.random);
-      if (d.move === 'ingress') delete unit.flags.reserves;
+      if (d.move === 'advance' && !rolled) unit.flags.advanceRoll = Rules.rollDice('D6', Math.random);
     });
   UI.actions.reserve = (d) =>
     inUnit(d, (unit) => {
@@ -214,60 +228,4 @@
       Game.log(g, `${unit.name} reanimated: rolled ${roll}, healed ${healed}`);
       UI.screen.message = `${unit.name}: rolled ${roll}, healed ${healed} wound(s).`;
     });
-
-  UI.views.log = () => `<section class="card"><h2>Save and share</h2>
-      <p>The game saves itself in this browser. Export to keep a copy or move it to another device.</p>
-      <div class="row">${button('Export to file', 'export')} <label>Import <input type="file" accept=".json" data-change="import"></label>
-        ${button('New battle (keep armies)', 'rematch')} ${button('Clear everything', 'reset', {}, 'danger')}</div></section>
-    <section class="card"><h2>Battle log</h2>${UI.state.log.map((l) => `<p class="log">${esc(l)}</p>`).join('') || '<p class="muted">Nothing yet.</p>'}</section>
-    <p class="muted">Unit data ${esc(UI.data.edition)} edition, dataslate ${esc(UI.data.dataslate)}, from <a href="${esc(UI.data.source)}">40kdc-data</a> (CC BY 4.0). Unofficial fan tool; not affiliated with Games Workshop. Check your codex and the official app for final wording.</p>`;
-
-  UI.actions.export = () => {
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(new Blob([JSON.stringify(UI.state, null, 2)], { type: 'application/json' }));
-    link.download = `battle-${new Date().toISOString().slice(0, 10)}.json`;
-    link.click();
-    URL.revokeObjectURL(link.href);
-  };
-  UI.actions.import = (d, el) => {
-    const file = el.files[0];
-    if (!file) return;
-    file.text().then((text) => {
-      try {
-        const saved = JSON.parse(text);
-        const valid = saved.version === 1 && ['me', 'them'].every((s) => saved.armies[s].units.every((u) => Army.findDatasheet(UI.data, u.faction, u.sheet)));
-        if (!valid) throw new Error('not a saved battle');
-        UI.change(() => {
-          UI.state = saved;
-        });
-        UI.save();
-        UI.screen.message = 'Battle imported.';
-      } catch (e) {
-        UI.screen.message = `Could not import that file (${e.message}).`;
-      }
-      UI.render();
-    });
-  };
-  UI.actions.rematch = () => {
-    if (!window.confirm('Start a new battle with the same armies? Wounds, CP and VP are reset.')) return;
-    UI.change((g) => {
-      const fresh = Game.newGame(g.armies.me.faction, g.armies.them.faction);
-      fresh.armies = g.armies;
-      for (const u of [...fresh.armies.me.units, ...fresh.armies.them.units]) {
-        u.flags = {};
-        u.shocked = false;
-        for (const m of Army.allModels(u)) m.w = m.max;
-      }
-      UI.state = fresh;
-    });
-    UI.save();
-  };
-  UI.actions.reset = () => {
-    if (!window.confirm('Delete both armies and the current battle?')) return;
-    UI.state = Game.newGame();
-    UI.history = [];
-    UI.save();
-  };
-
-  UI.start();
 })(window);

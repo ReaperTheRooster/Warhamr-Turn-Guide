@@ -93,9 +93,13 @@
         auto.notes.push('Protector (Battleline target): -1 to hit');
       }
       if (rule === 'waaagh' && UI.state.armies.me.faction === 'orks') {
-        auto.target.invuln = 5;
+        auto.target.invuln = Math.min(5, targetUnit.models[0].invuln || 5);
         auto.notes.push('Waaagh!: target has a 5+ invulnerable save');
       }
+    }
+    if (side === 'them' && targetUnit && !melee && root.WHGame.activeOn(UI.state, 'smokescreen', targetUnit)) {
+      auto.options.cover = true;
+      auto.notes.push('Smokescreen: target has cover');
     }
     return auto;
   }
@@ -188,7 +192,7 @@
         ${c.weapon ? num('count', 'Weapons firing', state.count ?? '', c.weapon.count) : ''}
       </div>
       ${c.profile ? results(c) : ''}
-      ${c.profile ? `<details ${UI.screen.open.mods ? 'open' : ''}><summary data-act="toggle" data-key="mods">Modifiers and target overrides</summary>
+      ${c.profile ? `<details ${UI.screen.open.mods ? 'open' : ''}><summary data-act="details" data-key="mods">Modifiers and target overrides</summary>
         <div class="grid">${TOGGLES.map(([k, label]) => `<label><input type="checkbox" data-change="calc" data-key="${k}"${c.options[k] ? ' checked' : ''}> ${label}</label>`).join('')}</div>
         <div class="grid">${NUMBERS.map(([k, label]) => num(k, label, state[k] ?? '', '0')).join('')}
           ${sel('rerollHits', 'Hit re-rolls', REROLLS, state.rerollHits || 'none')}

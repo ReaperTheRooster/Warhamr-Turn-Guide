@@ -5,6 +5,7 @@
   const UI = root.WHUI;
   const Army = root.WHArmy;
   const { esc, button } = UI;
+  const { emblem } = root.WHArt;
 
   const stat = (label, value) => `<span class="stat"><b>${label}</b>${esc(value)}</span>`;
   const profileLine = (p) =>
@@ -13,13 +14,13 @@
 
   const keywordText = (k) => {
     const name = k.id.replace(/-/g, ' ').toUpperCase();
-    if (k.id === 'anti') return `ANTI-${k.target_keyword.toUpperCase()} ${k.threshold}+`;
+    // One source weapon has Anti without a named target.
+    if (k.id === 'anti' && k.target_keyword) return `ANTI-${k.target_keyword.toUpperCase()} ${k.threshold}+`;
+    if (k.id === 'anti') return `ANTI ${k.threshold}+ (check datasheet)`;
     const target = k.target_keyword || (k.required_target_keywords_any || []).join('/') ||
       (k.excluded_target_keywords ? `non-${k.excluded_target_keywords.join('/')}` : '');
     return name + (k.value ? ` ${k.value}` : '') + (target ? `: ${target.toUpperCase()}` : '');
   };
-  UI.keywordText = keywordText;
-
   const abilityText = (a) => `${a.name}${a.value ? ` ${a.value}` : ''}`;
 
   function weaponTable(factionId, weaponIds) {
@@ -38,17 +39,16 @@
 
   // Weapon and wargear ids this unit is currently equipped with.
   const equipped = (unit) => [...new Set(Object.values(unit.loadout).flatMap((items) => Object.keys(items).filter((id) => items[id] > 0)))];
-  UI.equipped = equipped;
 
   function datasheet(factionId, sheet) {
     const faction = UI.faction(factionId);
-    const inArmy = (side) => UI.state.armies[side].units.length && UI.state.armies[side].faction !== factionId;
+    const otherFaction = (side) => UI.state.armies[side].units.length && UI.state.armies[side].faction !== factionId;
     const addButton = (side, label) =>
-      inArmy(side)
+      otherFaction(side)
         ? `<span class="muted">${label}: that army is ${esc(UI.faction(UI.state.armies[side].faction).name)}</span>`
         : button(`Add to ${label}`, 'addUnit', { side, faction: factionId, sheet: sheet.id });
     return `<article class="card sheet">
-      <h2>${esc(sheet.name)}</h2>
+      <h2>${emblem(factionId, 'emblem large')}${esc(sheet.name)}</h2>
       <p class="muted">${esc(faction.name)} · ${sheet.points.filter((p) => (p.unit_count_min || 1) === 1).map((p) => `${p.models} model${p.models > 1 ? 's' : ''}: ${p.cost} pts`).join(' · ')}</p>
       ${sheet.profiles.map((p) => `<div class="profile"><em>${esc(p.name)}</em>${profileLine(p)}</div>`).join('')}
       ${weaponTable(factionId, [...new Set([...sheet.models.flatMap((m) => m.template.map((t) => t.id)), ...sheet.options.map((o) => o.id)])])}
@@ -59,6 +59,9 @@
       <div class="row">${addButton('me', 'my army')} ${addButton('them', 'opponent')} ${button('Use as target', 'targetSheet', { faction: factionId, sheet: sheet.id })}</div>
     </article>`;
   }
+
+  // "Intercessor Sergeant" -> "Sergeant"; the full name is in the tooltip.
+  const shortName = (name) => name.split(' with ')[0].split(' ').pop();
 
   // A unit in play: status, wounds per model, damage entry and phase controls.
   UI.unitCard = (side, unit, controls = '', phase = null) => {
@@ -84,10 +87,10 @@
       .filter((a) => phase && a.phases.includes(phase));
     const wounds = models
       .map((m, i) => `<span class="model${m.w === 0 ? ' dead' : m.w < m.max ? ' hurt' : ''}" title="${esc(m.name)}">
-        ${button('−', 'wound', { side, unit: unit.uid, i, n: -1 })}<span>${esc(m.name.slice(0, 10))} <b>${m.w}</b>/${m.max}</span>${button('+', 'wound', { side, unit: unit.uid, i, n: 1 })}</span>`)
+        ${button('−', 'wound', { side, unit: unit.uid, i, n: -1 })}<span>${esc(shortName(m.name))} <b>${m.w}</b>/${m.max}</span>${button('+', 'wound', { side, unit: unit.uid, i, n: 1 })}</span>`)
       .join('');
     return `<article class="card unit${status.destroyed ? ' gone' : ''}">
-      <header>${button(`${open ? '▾' : '▸'} ${esc(names)}`, 'toggle', { key }, 'link')}
+      <header>${emblem(unit.faction)}${button(`${open ? '▾' : '▸'} ${esc(names)}`, 'toggle', { key }, 'link')}
         <span class="muted">${models.filter((m) => m.w > 0).length}/${models.length} models · ${left}/${max} W</span></header>
       <div class="badges">${badges.map((b) => `<span class="badge">${esc(b)}</span>`).join('')}</div>
       ${abilities.length ? `<p class="abilities">Check this phase: ${[...new Set(abilities.map(abilityText))].map(esc).join(', ')}</p>` : ''}
@@ -154,7 +157,8 @@
 
   function matches() {
     const words = UI.screen.search.toLowerCase().split(/\s+/).filter(Boolean);
-    const plain = (s) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ'’]/g, '');
+    // Ignore accents and apostrophes so "ardmob" finds "’Ardmob".
+    const plain = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f'\u2019]/g, '');
     return UI.data.factions
       .filter((f) => !UI.screen.searchFaction || f.id === UI.screen.searchFaction)
       .flatMap((f) => f.units.map((u) => ({ f, u })))
@@ -172,7 +176,7 @@
       <div class="split">
         <div class="list"><p class="muted">${found.length} units</p>${found
           .slice(0, 80)
-          .map(({ f, u }) => button(`${esc(u.name)}<small>${esc(f.name)}</small>`, 'showSheet', { faction: f.id, sheet: u.id }, selected && selected.sheet === u.id ? 'item on' : 'item'))
+          .map(({ f, u }) => button(`${emblem(f.id)}<span>${esc(u.name)}<small>${esc(f.name)}</small></span>`, 'showSheet', { faction: f.id, sheet: u.id }, selected && selected.sheet === u.id ? 'item on' : 'item'))
           .join('')}${found.length > 80 ? '<p class="muted">Keep typing to narrow the list.</p>' : ''}</div>
         <div>${sheet ? datasheet(selected.faction, sheet) : '<p class="muted">Pick a unit to see its datasheet.</p>'}</div>
       </div>`;

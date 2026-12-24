@@ -43,7 +43,8 @@ function buildFaction({ id, name }) {
   const leaders = core('leader-attachments');
 
   const units = core('units')
-    .filter((u) => !u.is_legend)
+    // Legends and Combat Patrol datasheets are not used in points-based games.
+    .filter((u) => !u.is_legend && !(u.game_modes || []).includes('combat-patrol'))
     .map((u) => {
       const comp = compositions.get(u.id);
       return {

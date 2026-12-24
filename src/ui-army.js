@@ -47,12 +47,13 @@
     const total = [unit, ...unit.leaders].reduce((n, u) => n + Army.unitPoints(UI.data, u, 1), 0);
     const names = [unit.name, ...unit.leaders.map((l) => l.name)].join(' + ');
     return `<article class="card">
-      <header>${button(`${open ? '▾' : '▸'} ${esc(names)}`, 'toggle', { key }, 'link')}
+      <header>${root.WHArt.emblem(unit.faction)}${button(`${open ? '▾' : '▸'} ${esc(names)}`, 'toggle', { key }, 'link')}
         <span class="muted">${Army.allModels(unit).length} models · from ${total} pts</span></header>
       ${warnings.map((w) => `<p class="warn">${esc(w)}</p>`).join('')}
       ${open ? `${equipmentEditor(side, unit)}
         <div class="row">${enhancementSelect(unit, unit.uid)}
           <label><input type="checkbox" data-change="warlord" data-side="${side}" data-unit="${unit.uid}"${unit.warlord ? ' checked' : ''}> Warlord</label>
+          <label><input type="checkbox" data-change="reserves" data-side="${side}" data-unit="${unit.uid}"${unit.startsInReserves ? ' checked' : ''}> Starts in reserves</label>
           ${bodyguards.length && !unit.leaders.length ? `<label>Lead a unit <select id="at-${unit.uid}" data-change="attach" data-side="${side}" data-unit="${unit.uid}">
             ${UI.options([['', 'Not attached'], ...bodyguards.map((u) => [u.uid, u.name])], '')}</select></label>` : ''}
           ${button('Remove unit', 'removeUnit', { side, unit: unit.uid }, 'danger')}
@@ -66,7 +67,7 @@
     const side = UI.screen.armySide;
     const army = UI.state.armies[side];
     const faction = UI.faction(army.faction);
-    const size = UI.screen.size || 2000;
+    const size = UI.state.battleSize;
     const points = Army.armyPoints(UI.data, army);
     const dp = faction.detachments.filter((d) => army.detachments.includes(d.id)).reduce((n, d) => n + d.dp, 0);
     return `<div class="row">
@@ -76,7 +77,7 @@
         <label>Battle size <select id="size" data-change="size">${UI.options(Object.entries(BATTLE_SIZES).map(([p, s]) => [p, `${s.name} (${p})`]), size)}</select></label>
       </div>
       <p class="totals"><b class="${points > size ? 'warn' : ''}">${points} / ${size} pts</b> · <b class="${dp > BATTLE_SIZES[size].dp ? 'warn' : ''}">${dp} / ${BATTLE_SIZES[size].dp} detachment points</b></p>
-      <details ${army.detachments.length ? '' : 'open'}><summary>Detachments (${army.detachments.length} chosen)</summary>
+      <details ${UI.screen.open[`det-${side}`] ?? !army.detachments.length ? 'open' : ''}><summary data-act="details" data-key="det-${side}">Detachments (${army.detachments.length} chosen)</summary>
         <div class="grid">${faction.detachments.map((d) => `<label class="card"><span><input type="checkbox" data-change="detachment" data-id="${d.id}"${army.detachments.includes(d.id) ? ' checked' : ''}> <b>${esc(d.name)}</b> · ${d.dp} DP</span>
           <small>${d.rules.map(esc).join(', ')}</small></label>`).join('')}</div></details>
       <div class="row"><select id="addSheet">${UI.options(faction.units.map((u) => [u.id, u.name]), UI.screen.addSheet)}</select>
@@ -87,9 +88,10 @@
   UI.actions.armySide = (d) => {
     UI.screen.armySide = d.side;
   };
-  UI.actions.size = (d, el) => {
-    UI.screen.size = Number(el.value);
-  };
+  UI.actions.size = (d, el) =>
+    UI.change((g) => {
+      g.battleSize = Number(el.value);
+    });
   UI.actions.faction = (d, el) => {
     const side = UI.screen.armySide;
     if (UI.state.armies[side].units.length && !window.confirm('Changing faction removes all units in this army. Continue?')) return;
@@ -98,12 +100,14 @@
       if (side === 'me') Object.assign(g, { armyRule: null, armyRuleUsed: [] });
     });
   };
-  UI.actions.detachment = (d, el) =>
+  UI.actions.detachment = (d, el) => {
+    UI.screen.open[`det-${UI.screen.armySide}`] = true;
     UI.change((g) => {
       const army = g.armies[UI.screen.armySide];
       army.detachments = army.detachments.filter((x) => x !== d.id);
       if (el.checked) army.detachments.push(d.id);
     });
+  };
   UI.actions.addSelected = () => {
     const sheet = document.getElementById('addSheet').value;
     UI.screen.addSheet = sheet;
@@ -134,6 +138,10 @@
     edit(d, (unit, army) => {
       for (const u of army.units.flatMap((x) => [x, ...x.leaders])) u.warlord = false;
       unit.warlord = el.checked;
+    });
+  UI.actions.reserves = (d, el) =>
+    edit(d, (unit) => {
+      unit.startsInReserves = el.checked;
     });
   UI.actions.attach = (d, el) => {
     if (!el.value) return;

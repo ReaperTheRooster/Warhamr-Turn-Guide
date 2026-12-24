@@ -120,7 +120,8 @@
     if (keyword(w, 'lance') && o.charged) { woundMod += 1; notes.push('Lance: +1 to wound'); }
     woundMod = clamp(woundMod, -1, 1);
     const woundBase = woundTarget(strength, target.T);
-    const anti = w.keywords.filter((k) => k.id === 'anti' && kws.some((t) => t.toLowerCase() === k.target_keyword.toLowerCase()));
+    const hasKeyword = (name) => kws.some((t) => t.toLowerCase() === name.toLowerCase());
+    const anti = w.keywords.filter((k) => k.id === 'anti' && k.target_keyword && hasKeyword(k.target_keyword));
     const critWound = anti.length ? Math.min(...anti.map((k) => k.threshold)) : 6;
     if (critWound < 6) notes.push(`Anti: critical wounds on ${critWound}+`);
     const woundNeeded = Math.min(clamp(woundBase - woundMod, 2, 6), critWound);
@@ -147,6 +148,11 @@
     if (ability(w, 'hazardous', kws)) notes.push('Hazardous: after attacking roll a D6 per weapon; 1-2 = 1 mortal wound (3 if Monster/Vehicle)');
     if (ability(w, 'precision', kws)) notes.push('Precision: you may allocate to a visible Character');
     if (ability(w, 'one-shot', kws)) notes.push('One Shot: once per battle');
+    for (const k of w.keywords) {
+      if (k.id === 'conversion' || k.id === 'hunter' || (k.id === 'anti' && !k.target_keyword)) {
+        notes.push(`${k.id.toUpperCase()} is not applied here. Check the datasheet.`);
+      }
+    }
 
     return {
       attacksValue: w.stats.A, extraAttacks: extra, weapons: attack.weapons,
@@ -257,7 +263,7 @@
     return { attacks, hitRolls, hits: toWound + autoWounds, woundRolls, wounds: saves + devastating, saveRolls, failed, damage, mortal };
   }
 
-  const api = { parseDice, average, rollDice, woundTarget, profileAttack, expected, simulate, odds };
+  const api = { rollDice, woundTarget, profileAttack, expected, simulate };
   root.WHRules = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

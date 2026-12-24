@@ -28,7 +28,9 @@ a { color: var(--accent); }
 .card header { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
 .card.gone { opacity: .5; }
 .card small, td small { display: block; color: var(--muted); }
-.form { display: grid; gap: 8px; }
+.form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.form label { display: flex; align-items: center; gap: 8px; }
+.form label select { flex: 1; min-width: 0; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; margin: 8px 0; }
 .grid .card { margin: 0; }
 .split { display: grid; grid-template-columns: 300px 1fr; gap: 16px; align-items: start; }
@@ -77,4 +79,38 @@ fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 8px 0; }
   .split, .split.battle, .scores { grid-template-columns: 1fr; }
   .list { max-height: 35vh; }
   .turnbar { position: static; }
+}
+
+/* Faction colour themes */
+body[data-faction="orks"] { --accent: #8bc34a; }
+body[data-faction="necrons"] { --accent: #35e0c2; }
+body[data-faction="adeptus-mechanicus"] { --accent: #e8654f; }
+body[data-faction="adeptus-astartes"] { --accent: #6c9cf5; }
+
+/* Artwork */
+.brand { display: flex; align-items: center; gap: 12px; margin: 0; padding: 22px 16px; border-bottom: 2px solid var(--accent);
+  background: linear-gradient(90deg, rgba(10, 11, 16, .85), rgba(10, 11, 16, .15) 60%), url("assets/banner.svg") center / cover; }
+.brand h1 { margin: 0; font-size: 26px; letter-spacing: .08em; text-transform: uppercase; color: #fff; text-shadow: 0 2px 6px #000; }
+.brand .emblem { width: 48px; height: 48px; }
+.hero { height: 260px; border-radius: 12px; margin-top: 12px; display: flex; align-items: flex-end; padding: 16px 20px;
+  background: linear-gradient(transparent 55%, rgba(8, 9, 14, .9)), url("assets/banner.svg") center / cover; }
+.hero h2 { margin: 0; font-size: 30px; letter-spacing: .1em; text-transform: uppercase; color: #fff; }
+.versus { display: flex; justify-content: space-around; align-items: center; text-align: center; gap: 8px; }
+.versus strong { font-size: 34px; color: var(--accent); letter-spacing: .1em; }
+.army { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.center { text-align: center; justify-content: center; }
+.emblem { width: 24px; height: 24px; flex: none; vertical-align: middle; }
+.emblem.large { width: 44px; height: 44px; margin-right: 10px; }
+.emblem.huge { width: 112px; height: 112px; }
+.score b, button.item { display: flex; align-items: center; gap: 8px; }
+.card header .link { flex: 1; }
+.icon { width: 1.1em; height: 1.1em; vertical-align: -.18em; margin-right: 6px; }
+h2, h3 { letter-spacing: .03em; }
+@media (max-width: 800px) {
+  .turnbar li span { display: none; }
+  .turnbar li.on span { display: inline; }
+  .turnbar li .icon { margin-right: 0; }
+  .turnbar li.on .icon { margin-right: 6px; }
+  .hero { height: 170px; }
+  .emblem.huge { width: 76px; height: 76px; }
 }

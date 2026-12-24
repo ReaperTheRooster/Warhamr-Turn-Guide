@@ -1,0 +1,14 @@
+{
+  "name": "warhamr-turn-guide",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Turn assistant for Warhammer 40,000 11th edition",
+  "scripts": {
+    "test": "node --test test/app.test.js test/ui.test.js",
+    "test:logic": "node --test test/app.test.js",
+    "build:data": "node tools/build-data.js"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

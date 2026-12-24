@@ -27,11 +27,14 @@
 
   UI.load = () => {
     try {
-      const saved = JSON.parse(localStorage.getItem(STORE));
-      if (saved && saved.version === 1) return saved;
+      const stored = localStorage.getItem(STORE);
+      if (!stored) return Game.newGame();
+      const game = Game.restore(data, JSON.parse(stored));
+      if (game) return game;
     } catch (e) {
-      UI.screen.message = 'The saved game could not be read, so a new one was started.';
+      // Unreadable storage is reported below.
     }
+    UI.screen.message = 'The saved game could not be read, so a new one was started.';
     return Game.newGame();
   };
 
@@ -68,8 +71,11 @@
     const caret = focus && document.activeElement.selectionStart;
     const scroll = window.scrollY;
     const tabs = [['battle', 'Turn Guide'], ['calc', 'Calculator'], ['army', 'Armies'], ['search', 'Unit Search'], ['log', 'Log & Save']];
+    const mine = UI.state.armies.me.faction;
+    document.body.dataset.faction = mine; // sets the colour theme
     app.innerHTML =
-      `<nav>${tabs.map(([id, label]) => UI.button(label, 'view', { view: id }, UI.screen.view === id ? 'tab on' : 'tab')).join('')}</nav>` +
+      `<header class="brand">${root.WHArt.emblem(mine)}<h1>Warhamr Turn Guide</h1></header>
+      <nav>${tabs.map(([id, label]) => UI.button(label, 'view', { view: id }, UI.screen.view === id ? 'tab on' : 'tab')).join('')}</nav>` +
       (UI.screen.message ? `<p class="message">${esc(UI.screen.message)}</p>` : '') +
       `<main>${UI.views[UI.screen.view]()}</main>`;
     window.scrollTo(0, scroll);
@@ -91,6 +97,10 @@
     UI.state = JSON.parse(prev);
     UI.save();
   };
+  // Remember whether a <details> block is open; the click itself toggles it before the redraw.
+  UI.actions.details = (d, el) => {
+    UI.screen.open[d.key] = !el.parentElement.open;
+  };
   UI.actions.toggle = (d) => {
     UI.screen.open[d.key] = !UI.screen.open[d.key];
   };
@@ -104,7 +114,8 @@
     action(el.dataset, el);
     // A field's change event fires as the next button is pressed. Redraw after that click lands,
     // otherwise the button is replaced under the pointer and the click is lost.
-    if (type === 'change' && pointerDown) pendingRender = true;
+    // Only typed fields: a dropdown's pointerup can be swallowed by its own popup.
+    if (type === 'change' && pointerDown && el.matches('input[type=number], input:not([type])')) pendingRender = true;
     else UI.render();
   };
 
